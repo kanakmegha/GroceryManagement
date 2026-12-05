@@ -36,15 +36,12 @@ import Constants from "expo-constants";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import {
-  CameraPermissionOutcome,
-  checkCameraPermissionStatus,
-  resolveCameraPermissionForCapture,
-} from "./cameraPermission";
-import {
   findUnresolvedIngredientLines,
   getIngredientConfidenceLabel,
 } from "./ingredientReviewHelpers";
 import { useApiClient } from "../auth/useApiClient";
+import { ResearchConsentCard } from "./ResearchConsentCard";
+import { useResearchConsent } from "./useResearchConsent";
 import { useHousehold } from "../auth/HouseholdContext";
 import { invalidateHouseholdData } from "../../shared/api/queryKeys";
 import {
@@ -195,6 +192,7 @@ export function PurchasesScreen() {
   const apiClient = useApiClient();
   const queryClient = useQueryClient();
   const { activeHouseholdId } = useHousehold();
+  const researchConsent = useResearchConsent();
 
   const [drafts, setDrafts] = useState<PurchaseDraft[]>([]);
   const [draftOrchestration, setDraftOrchestration] = useState<PurchaseDraft["ocr_orchestration"]>(null);
@@ -211,35 +209,6 @@ export function PurchasesScreen() {
   const uploadSeqRef = useRef(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [cameraPermissionState, setCameraPermissionState] = useState<
-    "unknown" | CameraPermissionOutcome
-  >("unknown");
-  const isExpoGo = Constants.appOwnership === "expo";
-
-  const checkAndroidOsCamera = useCallback(async () => {
-    if (Platform.OS !== "android") {
-      return false;
-    }
-    return PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
-  }, []);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
-        void checkCameraPermissionStatus({
-          getCameraPermissionsAsync: ImagePicker.getCameraPermissionsAsync,
-          checkAndroidOsCameraPermission: checkAndroidOsCamera,
-        }).then((outcome) => {
-          setCameraPermissionState((prev) =>
-            prev === "unknown" && outcome !== "granted" ? prev : outcome
-          );
-        });
-      }
-    });
-    return () => {
-      subscription.remove();
-    };
-  }, [checkAndroidOsCamera]);
 
   // Review / Manual Entry Modal State
   const [modalVisible, setModalVisible] = useState(false);
@@ -522,43 +491,6 @@ export function PurchasesScreen() {
     },
     [apiClient, isUploading, loadData, openDraftInModal],
   );
-
-  const handleCameraCapture = useCallback(async () => {
-    setActionError(null);
-    if (Platform.OS === "web") {
-      setActionError(
-        "Live camera capture is only available on mobile devices. Use Upload Receipt (Gallery / PDF) instead.",
-      );
-      return;
-    }
-    const outcome = await resolveCameraPermissionForCapture({
-      getCameraPermissionsAsync: ImagePicker.getCameraPermissionsAsync,
-      requestCameraPermissionsAsync: ImagePicker.requestCameraPermissionsAsync,
-      checkAndroidOsCameraPermission: checkAndroidOsCamera,
-    });
-    setCameraPermissionState(outcome);
-    if (outcome !== "granted") {
-      return;
-    }
-
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ["images"],
-      quality: 0.85,
-    });
-
-    if (result.canceled || !result.assets || result.assets.length === 0) {
-      return;
-    }
-
-    const photo = result.assets[0];
-    await uploadReceiptAssets([
-      {
-        uri: photo.uri,
-        name: photo.fileName ?? `receipt-${Date.now()}.jpg`,
-        mimeType: photo.mimeType ?? "image/jpeg",
-      },
-    ]);
-  }, [uploadReceiptAssets]);
 
   const handleGalleryMultiUpload = useCallback(
     async (targetPurchaseId?: string | null) => {
@@ -1026,30 +958,11 @@ export function PurchasesScreen() {
 
         <View style={styles.actionRow}>
           <Pressable
-            onPress={() => void handleCameraCapture()}
+            onPress={() => void handleDocumentUpload()}
             disabled={isUploading}
             style={({ pressed }) => [
               styles.actionButtonPrimary,
               pressed && styles.buttonPressed,
-              isUploading && styles.buttonDisabled,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Scan receipt with camera"
-          >
-            <Ionicons
-              name="camera-outline"
-              size={20}
-              color={colors.textOnPrimary}
-            />
-            <Text style={styles.actionButtonPrimaryText}>Camera</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => void handleDocumentUpload()}
-            disabled={isUploading}
-            style={({ pressed }) => [
-              styles.actionButtonSecondary,
-              pressed && styles.secondaryPressed,
               isUploading && styles.buttonDisabled,
             ]}
             accessibilityRole="button"
@@ -1058,9 +971,9 @@ export function PurchasesScreen() {
             <Ionicons
               name="document-attach-outline"
               size={20}
-              color={colors.primary}
+              color={colors.textOnPrimary}
             />
-            <Text style={styles.actionButtonSecondaryText}>Upload</Text>
+            <Text style={styles.actionButtonPrimaryText}>Upload</Text>
           </Pressable>
 
           <Pressable
@@ -1099,82 +1012,6 @@ export function PurchasesScreen() {
                 color={colors.error}
               />
               <Text style={styles.errorBannerText}>{actionError}</Text>
-            </View>
-          )
-          : null}
-
-        {cameraPermissionState === "denied" ||
-        cameraPermissionState === "permanently_denied" ||
-        cameraPermissionState === "expo_go_scoped_denied"
-          ? (
-            <View
-              style={[
-                styles.errorBanner,
-                { flexDirection: "column", alignItems: "flex-start", gap: spacing.xs },
-              ]}
-              accessibilityRole="alert"
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-                <Ionicons
-                  name="camera-outline"
-                  size={18}
-                  color={colors.error}
-                />
-                <Text style={[styles.errorBannerText, { fontWeight: "700" }]}>
-                  {cameraPermissionState === "expo_go_scoped_denied"
-                    ? "Expo Go Permission Cache Blocked"
-                    : cameraPermissionState === "permanently_denied"
-                      ? "Camera Permission Blocked"
-                      : "Camera Permission Needed"}
-                </Text>
-              </View>
-              <Text style={styles.errorBannerText}>
-                {cameraPermissionState === "expo_go_scoped_denied"
-                  ? "Android Camera permission is enabled for Expo Go, but Expo Go's internal per-project permission cache is still marked denied from earlier. To reset it, clear Expo Go's app storage/cache in Android App Info and reopen this project, or use Upload / Manual Entry below."
-                  : cameraPermissionState === "permanently_denied"
-                    ? isExpoGo
-                      ? "Android has blocked further camera prompts. Because you are testing in Expo Go, camera permission belongs to the Expo Go app rather than GroceryManagement. Open Android Settings for Expo Go and allow Camera, or use Gallery Upload / Manual Entry below."
-                      : "Android has blocked further camera prompts. Open Android Settings and enable Camera permission for this app, or use Gallery Upload / Manual Entry below."
-                    : "Camera permission is required to capture receipt photos. You can grant access below, or use Gallery Upload / Manual Entry."}
-              </Text>
-              <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: 4 }}>
-                {cameraPermissionState === "permanently_denied" ||
-                cameraPermissionState === "expo_go_scoped_denied" ? (
-                  <Pressable
-                    onPress={() => void Linking.openSettings()}
-                    style={styles.actionButtonSecondary}
-                    accessibilityRole="button"
-                    accessibilityLabel="Open Android Settings for Expo Go"
-                  >
-                    <Ionicons
-                      name="settings-outline"
-                      size={16}
-                      color={colors.primary}
-                    />
-                    <Text style={styles.actionButtonSecondaryText}>
-                      {cameraPermissionState === "expo_go_scoped_denied"
-                        ? "Open Expo Go App Info"
-                        : "Open Settings"}
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    onPress={() => void handleCameraCapture()}
-                    style={styles.actionButtonSecondary}
-                    accessibilityRole="button"
-                    accessibilityLabel="Grant camera access"
-                  >
-                    <Ionicons
-                      name="camera-outline"
-                      size={16}
-                      color={colors.primary}
-                    />
-                    <Text style={styles.actionButtonSecondaryText}>
-                      Grant Camera Access
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
             </View>
           )
           : null}
@@ -2391,6 +2228,42 @@ export function PurchasesScreen() {
                       </Pressable>
                     )
                     : null}
+
+                  <ResearchConsentCard
+                    visible={
+                      Boolean(researchConsent.householdId) &&
+                      !researchConsent.loading &&
+                      !researchConsent.error &&
+                      !researchConsent.consent.answered
+                    }
+                    isSubmitting={researchConsent.submitting}
+                    onDecide={(agreed) => void researchConsent.setConsentDecision(agreed)}
+                  />
+
+                  {editingDraftId && researchConsent.consent.consented ? (
+                    <Pressable
+                      onPress={() => void researchConsent.excludePurchase(editingDraftId)}
+                      disabled={
+                        researchConsent.submitting ||
+                        Boolean(researchConsent.excludedPurchaseIds[editingDraftId])
+                      }
+                      style={[
+                        styles.saveDraftButton,
+                        { marginBottom: 8 },
+                        (researchConsent.submitting ||
+                          Boolean(researchConsent.excludedPurchaseIds[editingDraftId])) &&
+                          styles.buttonDisabled,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Exclude this receipt from OCR research"
+                    >
+                      <Text style={styles.saveDraftText}>
+                        {researchConsent.excludedPurchaseIds[editingDraftId]
+                          ? "Excluded from OCR research"
+                          : "Exclude this receipt from OCR research"}
+                      </Text>
+                    </Pressable>
+                  ) : null}
 
                   <Pressable
                     onPress={() => void handleSaveDraft()}

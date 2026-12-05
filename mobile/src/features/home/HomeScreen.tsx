@@ -14,6 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../auth/useApiClient';
 import { useHousehold } from '../auth/HouseholdContext';
+import { ResearchConsentSettingsPanel } from '../purchases/ResearchConsentCard';
+import { useResearchConsent } from '../purchases/useResearchConsent';
 import {
   DailyMealCategory,
   HouseholdRecipePreferences,
@@ -104,6 +106,8 @@ export function HomeScreen() {
   const apiClient = useApiClient();
   const queryClient = useQueryClient();
   const { household, user, activeHouseholdId } = useHousehold();
+  const researchConsent = useResearchConsent();
+  const [removalNotice, setRemovalNotice] = useState<string | null>(null);
 
   const currentMonth = getCurrentKolkataYearMonth();
   const [selectedDailyCategory, setSelectedDailyCategory] =
@@ -1202,6 +1206,29 @@ export function HomeScreen() {
                 {prefsSaving ? 'Saving...' : 'Save Preferences'}
               </Text>
             </Pressable>
+
+            <View style={{ marginTop: spacing.lg }}>
+              <ResearchConsentSettingsPanel
+                consented={researchConsent.consent.consented}
+                imageConsented={researchConsent.consent.image_consented}
+                loading={researchConsent.loading}
+                submitting={researchConsent.submitting}
+                error={researchConsent.error}
+                removalNotice={removalNotice}
+                onToggleConsent={(next) =>
+                  void researchConsent.setConsentDecision(next, 'structured_ocr_research')
+                }
+                onToggleImageConsent={(next) =>
+                  void researchConsent.setConsentDecision(next, 'sanitized_receipt_images')
+                }
+                onRequestRemoval={() => {
+                  void researchConsent.requestRemoval().then((res) => {
+                    if (res) setRemovalNotice(res.note);
+                  });
+                }}
+                onRetry={() => void researchConsent.refresh()}
+              />
+            </View>
           </ScrollView>
         </View>
       </Modal>

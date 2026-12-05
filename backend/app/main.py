@@ -26,6 +26,7 @@ from app.modules.inventory.router import router as inventory_router
 from app.modules.purchases.router import router as purchases_router
 from app.modules.recipes.router import router as recipes_router
 from app.modules.replenishment.router import replenishment_router, shopping_list_router
+from app.modules.research_consent.router import router as research_consent_router
 
 
 def create_app(
@@ -59,9 +60,22 @@ def create_app(
                 heartbeat_seconds=settings.DAILY_MEAL_HEARTBEAT_SECONDS,
             )
             scheduler.start()
+        research_worker = None
+        if settings.RESEARCH_OUTBOX_WORKER_ENABLED and not os.environ.get("PYTEST_CURRENT_TEST"):
+            from app.modules.research_consent.worker import ResearchOutboxWorker
+
+            research_worker = ResearchOutboxWorker(
+                app.state.session_maker,
+                poll_interval_seconds=settings.RESEARCH_OUTBOX_POLL_SECONDS,
+                batch_size=settings.RESEARCH_OUTBOX_BATCH_SIZE,
+                lease_ttl_seconds=settings.RESEARCH_OUTBOX_LEASE_SECONDS,
+            )
+            research_worker.start()
         try:
             yield
         finally:
+            if research_worker is not None:
+                await research_worker.stop()
             if scheduler is not None:
                 await scheduler.stop()
             await engine.dispose()
@@ -109,6 +123,7 @@ def create_app(
     api_v1.include_router(insights_router)
     api_v1.include_router(replenishment_router)
     api_v1.include_router(shopping_list_router)
+    api_v1.include_router(research_consent_router)
     api_v1.include_router(discover_router)
     api_v1.include_router(demo_router)
     app.include_router(api_v1)

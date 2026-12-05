@@ -71,6 +71,28 @@ class Settings(BaseSettings):
     OCR_REMOTE_MAX_RETRIES: int = Field(default=1, ge=0, le=5)
     OCR_REMOTE_FALLBACK_TO_TESSERACT: bool = False
 
+    # Opt-in Global OCR Research Dataset contribution (disabled by default; backend-only secret)
+    HF_RESEARCH_UPLOAD_ENABLED: bool = False
+    HF_RESEARCH_DATASET_REPO: str = ""
+    HF_RESEARCH_WRITE_TOKEN: str = ""
+    RESEARCH_CONSENT_SALT: str = ""
+    RESEARCH_OUTBOX_WORKER_ENABLED: bool = False
+    RESEARCH_OUTBOX_POLL_SECONDS: int = 120
+    RESEARCH_OUTBOX_BATCH_SIZE: int = 20
+    RESEARCH_OUTBOX_LEASE_SECONDS: int = 300
+    # Phase 3.6/3.7: Receipt image staging & research upload (ALL disabled by default)
+    RESEARCH_IMAGE_CONTRIBUTION_ENABLED: bool = False
+    RESEARCH_IMAGE_STAGING_BACKEND: str = "local"  # "local" (dev/test) | "s3" (private bucket)
+    RESEARCH_IMAGE_STAGING_DIR: str = "/tmp/grocery_research_image_staging"
+    RESEARCH_IMAGE_RETENTION_HOURS: int = 24
+    # Private S3-compatible object storage (Cloudflare R2 / AWS S3 / Backblaze B2) — backend-only
+    RESEARCH_S3_ENDPOINT_URL: str = ""
+    RESEARCH_S3_BUCKET: str = ""
+    RESEARCH_S3_REGION: str = "auto"
+    RESEARCH_S3_ACCESS_KEY_ID: str = ""
+    RESEARCH_S3_SECRET_ACCESS_KEY: str = ""
+    RESEARCH_S3_KMS_KEY_ID: str = ""
+
     @field_validator("CLERK_AUTHORIZED_PARTIES", "CORS_ALLOWED_ORIGINS", mode="before")
     @classmethod
     def _parse_authorized_parties(cls, value: object) -> list[str]:

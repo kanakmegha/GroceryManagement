@@ -2418,9 +2418,85 @@ async def confirm_purchase(
         await db.flush()
         food_consumption_out = FoodConsumptionOut.model_validate(fc)
 
+    # Snapshot OCR payload & explicit user corrections before commit expires ORM attributes
+    raw_ocr = purchase.raw_ocr_payload if isinstance(purchase.raw_ocr_payload, dict) else {}
+    raw_text_snapshot = str(raw_ocr.get("raw_text") or "")
+    boxes_snapshot = raw_ocr.get("boxes") if isinstance(raw_ocr.get("boxes"), list) else []
+    ocr_provider_snapshot = str(raw_ocr.get("provider") or "unknown")
+    ocr_model_snapshot = str(
+        raw_ocr.get("model_version") or "rapidocr_ppocrv6_tiny_det_small_rec"
+    )
+    total_paise_snapshot = int(purchase.total_amount_paise)
+    purchase_id_snapshot = purchase.id
+    owner_user_id_snapshot = purchase.created_by
+    contrib_items_snapshot: list[dict[str, object]] = []
+    user_corrections_snapshot: list[dict[str, object]] = []
+    if raw_text_snapshot.strip():
+        for it in purchase.items:
+            is_user_edited = (
+                bool(
+                    it.raw_text
+                    and it.display_name
+                    and it.raw_text.strip() != it.display_name.strip()
+                )
+                or it.classification_source in {"user_override", "user_correction"}
+            )
+            contrib_items_snapshot.append(
+                {
+                    "display_name": it.display_name,
+                    "purchase_qty": float(getattr(it, "quantity", it.normalized_qty)),
+                    "purchase_unit": str(getattr(it, "unit", it.base_unit)),
+                    "normalized_qty": float(it.normalized_qty),
+                    "base_unit": it.base_unit,
+                    "unit_price_paise": int(it.unit_price_paise),
+                    "line_total_paise": int(it.line_total_paise),
+                    "field_provenance": (
+                        "explicit_user_edit" if is_user_edited else "inferred_unverified"
+                    ),
+                }
+            )
+            if (
+                it.raw_text
+                and it.display_name
+                and it.raw_text.strip() != it.display_name.strip()
+            ):
+                user_corrections_snapshot.append(
+                    {
+                        "field": "display_name",
+                        "ocr_predicted": it.raw_text,
+                        "user_final": it.display_name,
+                        "provenance": "explicit_user_edit",
+                    }
+                )
+
     purchase.status = "confirmed"
     purchase.confirmed_at = now
     await db.commit()
+
+    # Best-effort, consent-gated durable outbox enqueue (never waits for Hugging Face)
+    if raw_text_snapshot.strip():
+        try:
+            from app.modules.research_consent.privacy_pipeline import (
+                enqueue_receipt_contribution,
+            )
+
+            staged = await enqueue_receipt_contribution(
+                db,
+                household_id=household_id,
+                purchase_id=purchase_id_snapshot,
+                owner_user_id=owner_user_id_snapshot,
+                raw_text=raw_text_snapshot,
+                boxes=boxes_snapshot,
+                items=contrib_items_snapshot,
+                total_amount_paise=total_paise_snapshot,
+                ocr_provider=ocr_provider_snapshot,
+                ocr_model_version=ocr_model_snapshot,
+                user_corrections=user_corrections_snapshot,
+            )
+            if staged is not None:
+                await db.commit()
+        except Exception:
+            await db.rollback()
 
     return ConfirmPurchaseResponse(
         purchase_id=purchase.id,
