@@ -103,6 +103,7 @@ def _evaluate_financial_consistency(
     line_total_paise: int,
     discount_paise: int,
     tax_paise: int,
+    base_unit: str | None = None,
 ) -> tuple[bool, str | None]:
     if unit_price_paise <= 0 or line_total_paise <= 0:
         return False, None
@@ -116,6 +117,8 @@ def _evaluate_financial_consistency(
     candidates = [
         int(round(float(normalized_qty) * unit_price_paise)),
     ]
+    if base_unit in ("g", "ml"):
+        candidates.append(int(round((float(normalized_qty) / 1000.0) * unit_price_paise)))
     if raw_qty is not None and raw_qty > Decimal("0"):
         candidates.append(int(round(float(raw_qty) * unit_price_paise)))
     if unit_price_paise == line_total_paise or abs(unit_price_paise - effective_total) <= tolerance:
@@ -225,6 +228,7 @@ async def evaluate_draft_item_resolution(
         line_total_paise=line_total_paise,
         discount_paise=discount_paise,
         tax_paise=tax_paise,
+        base_unit=base_unit,
     )
 
     if not track_inventory or classification_status in {"non_food", "prepared_meal"}:

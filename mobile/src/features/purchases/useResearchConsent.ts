@@ -2,11 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { useApiClient } from "../auth/useApiClient";
 import { useHousehold } from "../auth/HouseholdContext";
 
+export type ImageConsentState = "not_asked" | "accepted" | "declined";
+
 export interface ResearchConsentState {
   purpose: string;
   consent_version: string;
   consented: boolean;
   image_consented: boolean;
+  image_consent_state: ImageConsentState;
+  image_answered: boolean;
   answered: boolean;
   consented_at: string | null;
   withdrawn_at: string | null;
@@ -17,6 +21,8 @@ const FAIL_CLOSED_STATE: ResearchConsentState = {
   consent_version: "2026-12-v2",
   consented: false,
   image_consented: false,
+  image_consent_state: "not_asked",
+  image_answered: false,
   answered: false,
   consented_at: null,
   withdrawn_at: null,
@@ -48,10 +54,16 @@ export function useResearchConsent() {
       const res = await apiClient.request<ResearchConsentState>("/api/v1/research-consent", {
         method: "GET",
       });
+      const imgState: ImageConsentState =
+        res?.image_consent_state ??
+        (res?.image_consented ? "accepted" : "not_asked");
       setConsent({
         ...FAIL_CLOSED_STATE,
         ...res,
         consented: Boolean(res?.consented && !res?.withdrawn_at),
+        image_consented: imgState === "accepted",
+        image_consent_state: imgState,
+        image_answered: Boolean(res?.image_answered ?? imgState !== "not_asked"),
       });
     } catch (err) {
       // Fail closed: never assume consent if the API request fails or is offline.
@@ -83,11 +95,16 @@ export function useResearchConsent() {
           method: "PUT",
           body: JSON.stringify({ consented, purpose }),
         });
+        const imgState: ImageConsentState =
+          res?.image_consent_state ??
+          (res?.image_consented ? "accepted" : purpose === "sanitized_receipt_images" ? (consented ? "accepted" : "declined") : "not_asked");
         setConsent({
           ...FAIL_CLOSED_STATE,
           ...res,
           consented: Boolean(res?.consented),
-          image_consented: Boolean(res?.image_consented),
+          image_consented: imgState === "accepted",
+          image_consent_state: imgState,
+          image_answered: Boolean(res?.image_answered ?? imgState !== "not_asked"),
         });
         return true;
       } catch (err) {

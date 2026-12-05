@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -31,11 +32,23 @@ class ResearchConsentOut(BaseModel):
     consent_version: str = CURRENT_CONSENT_VERSION
     consented: bool = False
     image_consented: bool = False
+    image_consent_state: Literal["not_asked", "accepted", "declined"] = "not_asked"
+    image_answered: bool = False
     answered: bool = False
     consented_at: datetime | None = None
     withdrawn_at: datetime | None = None
     pending_removals: int = 0
     failed_removals: int = 0
+
+
+def _derive_image_consent_state(
+    latest_img: HouseholdResearchConsent | None,
+) -> tuple[bool, Literal["not_asked", "accepted", "declined"], bool]:
+    if latest_img is None:
+        return False, "not_asked", False
+    if latest_img.consented and latest_img.withdrawn_at is None:
+        return True, "accepted", True
+    return False, "declined", True
 
 
 class ResearchConsentUpdateIn(BaseModel):
@@ -58,9 +71,7 @@ async def get_research_consent(
     latest_img = await get_latest_consent(
         db, ctx.household.id, user_id=ctx.user.id, purpose=IMAGE_CONSENT_PURPOSE
     )
-    img_consented = bool(
-        latest_img is not None and latest_img.consented and latest_img.withdrawn_at is None
-    )
+    img_consented, img_state, img_answered = _derive_image_consent_state(latest_img)
     rem_rows = (
         (
             await db.execute(
@@ -79,6 +90,8 @@ async def get_research_consent(
         return ResearchConsentOut(
             consented=False,
             image_consented=img_consented,
+            image_consent_state=img_state,
+            image_answered=img_answered,
             answered=False,
             pending_removals=pending_removals,
             failed_removals=failed_removals,
@@ -88,6 +101,8 @@ async def get_research_consent(
         consent_version=latest.consent_version,
         consented=bool(latest.consented and latest.withdrawn_at is None),
         image_consented=img_consented,
+        image_consent_state=img_state,
+        image_answered=img_answered,
         answered=True,
         consented_at=latest.consented_at,
         withdrawn_at=latest.withdrawn_at,
@@ -125,6 +140,7 @@ async def update_research_consent(
     latest_img = await get_latest_consent(
         db, ctx.household.id, user_id=ctx.user.id, purpose=IMAGE_CONSENT_PURPOSE
     )
+    img_consented, img_state, img_answered = _derive_image_consent_state(latest_img)
     return ResearchConsentOut(
         purpose=record.purpose,
         consent_version=record.consent_version,
@@ -133,10 +149,10 @@ async def update_research_consent(
             and latest_struct.consented
             and latest_struct.withdrawn_at is None
         ),
-        image_consented=bool(
-            latest_img is not None and latest_img.consented and latest_img.withdrawn_at is None
-        ),
-        answered=True,
+        image_consented=img_consented,
+        image_consent_state=img_state,
+        image_answered=img_answered,
+        answered=latest_struct is not None,
         consented_at=record.consented_at,
         withdrawn_at=record.withdrawn_at,
     )

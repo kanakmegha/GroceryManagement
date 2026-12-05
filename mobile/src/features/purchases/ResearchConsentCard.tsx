@@ -82,6 +82,77 @@ export function ResearchConsentCard({
   );
 }
 
+export interface ImageResearchConsentPromptProps {
+  visible: boolean;
+  isSubmitting?: boolean;
+  onDecide: (consented: boolean) => void;
+}
+
+/**
+ * Dedicated opt-in prompt for the new `sanitized_receipt_images` research purpose.
+ * Shown to all authenticated users whose image_consent_state is `not_asked`,
+ * regardless of prior receipt uploads or existing structured OCR consent.
+ */
+export function ImageResearchConsentPrompt({
+  visible,
+  isSubmitting = false,
+  onDecide,
+}: ImageResearchConsentPromptProps) {
+  const [showDetails, setShowDetails] = useState(false);
+
+  if (!visible) return null;
+
+  return (
+    <View style={styles.card} accessibilityRole="summary">
+      <Text style={styles.title}>New option: Contribute sanitized receipt images</Text>
+      <Text style={styles.body}>
+        Would you like to contribute privacy-processed images of future receipts to help
+        improve our OCR and receipt layout recognition?
+      </Text>
+      <Text style={styles.note}>
+        This is a separate, optional choice from structured OCR text research. Previously
+        uploaded receipts are not automatically included. You can withdraw anytime in Settings.
+      </Text>
+
+      <Pressable onPress={() => setShowDetails((prev) => !prev)} accessibilityRole="button">
+        <Text style={styles.link}>
+          {showDetails ? "Hide image privacy details" : "How sanitized image privacy works"}
+        </Text>
+      </Pressable>
+
+      {showDetails ? (
+        <Text style={styles.details}>
+          Before contribution, images are stripped of EXIF metadata and processed to mask
+          detected personal identifiers, QR codes, and barcodes. Sanitized images may be
+          stored in a private third-party research repository. Automated redaction reduces
+          exposure but cannot guarantee perfect anonymization.
+        </Text>
+      ) : null}
+
+      <View style={styles.actions}>
+        <Pressable
+          onPress={() => onDecide(false)}
+          disabled={isSubmitting}
+          style={[styles.btn, styles.btnSecondary]}
+          accessibilityRole="button"
+          accessibilityLabel="No, don't contribute images"
+        >
+          <Text style={styles.btnSecondaryText}>No, thanks</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => onDecide(true)}
+          disabled={isSubmitting}
+          style={[styles.btn, styles.btnPrimary]}
+          accessibilityRole="button"
+          accessibilityLabel="Yes, contribute sanitized images"
+        >
+          <Text style={styles.btnPrimaryText}>Yes, I agree</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export interface ResearchConsentSettingsPanelProps {
   consented: boolean;
   imageConsented?: boolean;

@@ -14,7 +14,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../auth/useApiClient';
 import { useHousehold } from '../auth/HouseholdContext';
-import { ResearchConsentSettingsPanel } from '../purchases/ResearchConsentCard';
+import {
+  ImageResearchConsentPrompt,
+  ResearchConsentSettingsPanel,
+} from '../purchases/ResearchConsentCard';
 import { useResearchConsent } from '../purchases/useResearchConsent';
 import {
   DailyMealCategory,
@@ -510,6 +513,20 @@ export function HomeScreen() {
             </View>
           )}
         </View>
+
+        {/* New Sanitized Receipt Image Research Consent Prompt (shown for all users with state === 'not_asked') */}
+        <ImageResearchConsentPrompt
+          visible={
+            Boolean(researchConsent.householdId) &&
+            !researchConsent.loading &&
+            !researchConsent.error &&
+            researchConsent.consent.image_consent_state === 'not_asked'
+          }
+          isSubmitting={researchConsent.submitting}
+          onDecide={(agreed) =>
+            void researchConsent.setConsentDecision(agreed, 'sanitized_receipt_images')
+          }
+        />
 
         {/* 2. Pantry Overview & Expiring Items */}
         <View style={styles.section}>

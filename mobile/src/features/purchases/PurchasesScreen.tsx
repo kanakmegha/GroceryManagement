@@ -298,6 +298,16 @@ export function PurchasesScreen() {
   }, [loadData, activeHouseholdId]);
 
   const openDraftInModal = useCallback((draft: PurchaseDraft) => {
+    if (draft.status && draft.status !== "draft") {
+      setEditingDraftId(null);
+      setViewingConfirmedPurchase(draft as unknown as PurchaseRecord);
+      setModalError(
+        "This purchase has already been confirmed and can no longer be edited.",
+      );
+      setModalVisible(true);
+      void loadData(true);
+      return;
+    }
     setViewingConfirmedPurchase(null);
     setEditingDraftId(draft.id);
     setDraftOrchestration(draft.ocr_orchestration ?? null);
@@ -772,6 +782,28 @@ export function PurchasesScreen() {
         const message = err instanceof ApiClientError
           ? err.message
           : "Could not save purchase draft.";
+        const isNotDraftError =
+          err instanceof ApiClientError &&
+          (err.status === 409 ||
+            message.toLowerCase().includes("only draft purchases can be edited"));
+        if (isNotDraftError && editingDraftId) {
+          void loadData(true);
+          try {
+            const latest = await apiClient.get<PurchaseRecord>(
+              `/api/v1/purchases/${editingDraftId}`,
+            );
+            if (latest && latest.status !== "draft") {
+              setEditingDraftId(null);
+              setViewingConfirmedPurchase(latest);
+              setModalError(
+                "This purchase has already been confirmed and can no longer be edited.",
+              );
+              return null;
+            }
+          } catch {
+            // Fall through to show backend error message
+          }
+        }
         setModalError(message);
         return null;
       } finally {
@@ -1722,7 +1754,7 @@ export function PurchasesScreen() {
 
                       {line.financial_mismatch && line.financial_review_reason ? (
                         <Text style={styles.warningBannerText}>
-                          {line.financial_review_reason}
+                          Note (non-blocking): {line.financial_review_reason}
                         </Text>
                       ) : null}
 
